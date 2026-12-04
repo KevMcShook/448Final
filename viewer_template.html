@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Commons Replay</title>
+<style>
+/* Layout: control bar on top; floor plan left, live feed + patron card right; results and roster as tabs. */
+:root {
+  --bg: #f2f4f6; --panel: #ffffff; --ink: #15202b; --ink2: #5b6773; --line: #dde2e7; --floor: #f8f9fb;
+  --talk: #257de0; --phone: #f47230; --solo: #6a4ce2; --staff: #00b894; --idle: #9aa5b0;
+  --font: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161b; --panel: #1a2128; --ink: #e8edf1; --ink2: #96a3af; --line: #2b353e; --floor: #151b21;
+    --talk: #338ced; --phone: #e76624; --solo: #9887ef; --staff: #00a888; --idle: #6b7783; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11161b; --panel: #1a2128; --ink: #e8edf1; --ink2: #96a3af; --line: #2b353e; --floor: #151b21;
+  --talk: #338ced; --phone: #e76624; --solo: #9887ef; --staff: #00a888; --idle: #6b7783; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--font); }
+.wrap { max-width: 1280px; margin: 0 auto; padding-block: 16px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size: 1.25rem; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--ink2); margin: 2px 0 0; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; margin-bottom: 14px; }
+.tabs { display: flex; gap: 4px; }
+button, select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--ink2); }
+button:focus-visible, select:focus-visible, input:focus-visible, tr:focus-visible { outline: 2px solid var(--talk); outline-offset: 2px; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px; margin-bottom: 14px; }
+.bar select { max-width: 100%; min-width: 0; }
+.clock { font: 600 1.35rem var(--mono); min-width: 6.2ch; font-variant-numeric: tabular-nums; }
+.scrub { flex: 1 1 220px; min-width: 120px; accent-color: var(--talk); }
+.grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.floorbox { padding: 10px; }
+svg { display: block; width: 100%; height: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink2); font-size: 12.5px; padding: 8px 4px 2px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.caption { min-height: 3.4em; padding: 8px 6px 4px; border-top: 1px solid var(--line); margin-top: 8px; }
+.caption p { margin: 0 0 4px; }
+.caption b { font-weight: 600; }
+.side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.feedbox { padding: 0; display: flex; flex-direction: column; min-height: 0; }
+.feedhead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.feedhead label { color: var(--ink2); font-size: 12.5px; cursor: pointer; }
+.feed { height: 320px; overflow-y: auto; padding: 6px 12px 10px; }
+.ev { padding: 5px 0; border-bottom: 1px dashed var(--line); overflow-wrap: anywhere; }
+.ev:last-child { border-bottom: 0; }
+.ev .t { font: 12px var(--mono); color: var(--ink2); margin-right: 6px; }
+.ev .th { display: block; color: var(--ink2); font-style: italic; font-size: 12.5px; padding-left: 10px; }
+.ev.sys { color: var(--ink2); }
+.nm { font-weight: 600; }
+.card { padding: 12px; }
+.card h2 { font-size: 1rem; margin: 0 0 2px; }
+.kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; margin: 10px 0; }
+.kv div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding: 2px 0; }
+.kv span:first-child { color: var(--ink2); }
+.kv b { font-variant-numeric: tabular-nums; }
+.quote { color: var(--ink2); font-style: italic; margin: 6px 0 0; }
+.empty { color: var(--ink2); padding: 8px 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-size: 12px; color: var(--ink2); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+tbody tr { cursor: pointer; }
+tbody tr:hover, tr.sel { background: color-mix(in srgb, var(--talk) 10%, transparent); }
+.metrics { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; }
+.metrics button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chart { padding: 0 12px 12px; }
+.note { color: var(--ink2); padding: 0 12px 12px; max-width: 80ch; }
+.chart text { fill: var(--ink); font: 12px var(--font); }
+.chart .dim { fill: var(--ink2); }
+.seat { transition: opacity .35s ease; }
+.person text { font-family: var(--font); }
+.link { stroke-linecap: round; }
+@media (prefers-reduced-motion: reduce) { .seat { transition: none; } }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>The Commons</h1>
+      <p class="sub">Replay of a simulated café where every patron is an AI agent with its own social-media habits and friends.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" aria-selected="true" data-tab="replay">Replay</button>
+      <button role="tab" aria-selected="false" data-tab="roster">Patrons</button>
+      <button role="tab" aria-selected="false" data-tab="results">Results</button>
+    </div>
+  </header>
+
+  <div id="nodata" class="panel card" hidden>No sessions were bundled. Run <code>python export_viewer.py</code> after <code>run.py demo</code> or <code>run.py experiment</code>.</div>
+
+  <section id="replay">
+    <div class="panel bar">
+      <select id="session" aria-label="Session"></select>
+      <button id="play" aria-label="Play or pause">Play</button>
+      <button id="prev" aria-label="Back one step">&#8592;</button>
+      <button id="next" aria-label="Forward one step">&#8594;</button>
+      <input id="scrub" class="scrub" type="range" min="0" max="24" value="0" aria-label="Time">
+      <select id="speed" aria-label="Speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select>
+      <span id="clock" class="clock">2:00 pm</span>
+    </div>
+    <div class="grid">
+      <div class="panel floorbox">
+        <svg id="floor" viewBox="0 0 760 470" role="img" aria-label="Café floor plan with patrons"></svg>
+        <div class="legend">
+          <span><i style="background:var(--talk)"></i>talking</span>
+          <span><i style="background:var(--phone)"></i>on phone</span>
+          <span><i style="background:var(--solo)"></i>solo</span>
+          <span><i style="background:var(--staff)"></i>barista</span>
+          <span>Click a person for their profile</span>
+        </div>
+        <div id="caption" class="caption" aria-live="polite"></div>
+      </div>
+      <div class="side">
+        <div class="panel feedbox">
+          <div class="feedhead">
+            <strong>What happened</strong>
+            <label><input type="checkbox" id="thoughts"> Show private thoughts and quiet moments</label>
+          </div>
+          <div id="feed" class="feed"></div>
+        </div>
+        <div id="card" class="panel card"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="roster" class="panel" hidden>
+    <div class="scroll"><table id="rtable"></table></div>
+    <p class="note">Attributes on the left are what each agent was told about itself. Outcomes on the right are what happened. Click a row to open that person in the replay.</p>
+  </section>
+
+  <section id="results" class="panel" hidden>
+    <div class="metrics" id="metrics" role="group" aria-label="Metric"></div>
+    <div class="chart"><svg id="rchart" role="img" aria-label="Condition means, LLM agents against rule-based baseline"></svg></div>
+    <p class="note" id="rnote"></p>
+  </section>
+</div>
+
+<script>
+const D = /*__DATA__*/null;
+const NS = "http://www.w3.org/2000/svg";
+const COND = { baseline: "Baseline", low_social_media: "Low social media (0.5 h)", high_social_media: "High social media (7 h)",
+  few_friends: "Few friends (1)", many_friends: "Many friends (9)", barista_host: "Barista host on", "high_sm+barista": "High social media + barista" };
+const GOAL = { work: "work or study", meet: "meet people", relax: "relax", kill_time: "kill time", regular: "regular routine" };
+const METRIC = { dwell_min: ["Minutes in café", 0], talk_acts: ["Talk acts per patron", 1], partners: ["Conversation partners", 1],
+  phone_share: ["Share of visit on phone", 2], belonging: ["Belonging (1–7)", 1], return_likelihood: ["Return likelihood (1–7)", 1], mean_mood: ["Mood (1–5)", 1] };
+const BARISTA = "Riley", MAXTICK = 24;
+const $ = s => document.querySelector(s);
+const state = { si: 0, tick: 0, playing: false, speed: 1, sel: null, metric: "dwell_min", timer: null };
+
+function mk(tag, attrs, text, ns) {
+  const e = ns ? document.createElementNS(NS, tag) : document.createElement(tag);
+  for (const k in (attrs || {})) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+const clock = m => { const t = 14 * 60 + m, h = Math.floor(t / 60); return ((h - 1) % 12 + 1) + ":" + String(t % 60).padStart(2, "0") + (h >= 12 ? " pm" : " am"); };
+const fmt = (v, d) => v == null ? "–" : Number(v).toFixed(d);
+
+/* ---------------- session model ---------------- */
+let S = null;
+function load(i) {
+  const s = D.sessions[i];
+  const pats = s.patrons.slice().sort((a, b) => a.arrive_min - b.arrive_min);
+  const seatOrder = [0, 5, 6, 3, 9, 2, 7, 4, 10, 1, 8, 11];
+  pats.forEach((p, k) => { p.seat = SEATS[seatOrder[k % 12]]; });
+  const byName = Object.fromEntries(pats.map(p => [p.name, p]));
+  const byMin = {};
+  s.events.forEach(e => (byMin[e.minute] = byMin[e.minute] || []).push(e));
+  S = { s, pats, byName, byMin };
+  state.si = i; state.tick = 0; state.sel = null;
+}
+const TABLES = [[170, 200], [380, 200], [590, 200], [170, 370], [380, 370], [590, 370]];
+const SEATS = TABLES.flatMap(([x, y]) => [[x - 42, y], [x + 42, y]]);
+
+function activity(p, m) {
+  const here = m >= p.arrive_min && m <= p.arrive_min + p.dwell_min;
+  if (!here) return null;
+  const ev = (S.byMin[m] || []).filter(e => e.who === p.name);
+  if (ev.some(e => e.kind === "leave")) return "leaving";
+  const a = ev.find(e => ["talk", "phone", "solo"].includes(e.kind));
+  if (a) return a.kind === "talk" && a.to === BARISTA ? "staff" : a.kind;
+  if (ev.some(e => e.kind === "arrive")) return "arrive";
+  const talked = (S.byMin[m] || []).some(e => e.kind === "talk" && e.to === p.name);
+  return talked ? "listening" : "idle";
+}
+const COLOR = { talk: "var(--talk)", phone: "var(--phone)", solo: "var(--solo)", staff: "var(--staff)", listening: "var(--talk)", arrive: "var(--idle)", leaving: "var(--idle)", idle: "var(--idle)" };
+const LABEL = { talk: "talking", phone: "on phone", solo: "solo", staff: "at counter", listening: "listening", arrive: "arriving", leaving: "leaving", idle: "" };
+
+/* ---------------- floor plan ---------------- */
+function drawFloor() {
+  const svg = $("#floor"); svg.replaceChildren();
+  svg.append(mk("rect", { x: 4, y: 4, width: 752, height: 462, rx: 14, fill: "var(--floor)", stroke: "var(--line)", "stroke-width": 2 }, null, 1));
+  svg.append(mk("rect", { x: 70, y: 22, width: 620, height: 44, rx: 8, fill: "var(--panel)", stroke: "var(--line)", "stroke-width": 2 }, null, 1));
+  svg.append(mk("text", { x: 82, y: 49, class: "dim", "font-size": 12, fill: "var(--ink2)" }, "counter", 1));
+  const door = mk("text", { x: 14, y: 458, "font-size": 12, fill: "var(--ink2)" }, "door", 1); svg.append(door);
+  TABLES.forEach(([x, y]) => svg.append(mk("circle", { cx: x, cy: y, r: 30, fill: "var(--panel)", stroke: "var(--line)", "stroke-width": 2 }, null, 1)));
+  const g = mk("g", { id: "links" }, null, 1); svg.append(g);
+  // barista
+  const b = mk("g", { id: "barista" }, null, 1);
+  b.append(mk("circle", { cx: 380, cy: 44, r: 17, fill: "var(--staff)" }, null, 1));
+  b.append(mk("text", { x: 380, y: 49, "text-anchor": "middle", "font-size": 13, "font-weight": 700, fill: "#fff" }, "R", 1));
+  svg.append(b);
+  svg.append(mk("text", { x: 380, y: 79, "text-anchor": "middle", "font-size": 12, fill: "var(--ink2)" }, S.s.condition.includes("barista") ? "Riley (host)" : "Riley (barista)", 1));
+  S.pats.forEach(p => {
+    const [x, y] = p.seat;
+    const gr = mk("g", { class: "seat person", "data-name": p.name, tabindex: 0, role: "button", "aria-label": p.name, style: "cursor:pointer" }, null, 1);
+    gr.append(mk("circle", { class: "dot", cx: x, cy: y, r: 20, fill: "var(--idle)", stroke: "var(--panel)", "stroke-width": 3 }, null, 1));
+    gr.append(mk("text", { x, y: y + 5, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#fff" }, p.name[0], 1));
+    gr.append(mk("text", { x, y: y + 38, "text-anchor": "middle", "font-size": 12, "font-weight": 600, fill: "var(--ink)" }, p.name, 1));
+    gr.append(mk("text", { class: "act", x, y: y + 52, "text-anchor": "middle", "font-size": 11, fill: "var(--ink2)" }, "", 1));
+    gr.append(mk("circle", { class: "ring", cx: x, cy: y, r: 25, fill: "none", stroke: "var(--ink)", "stroke-width": 2, opacity: 0 }, null, 1));
+    gr.addEventListener("click", () => { state.sel = p.name; render(); });
+    gr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.sel = p.name; render(); } });
+    svg.append(gr);
+  });
+}
+
+function updateFloor() {
+  const m = state.tick * 10, links = $("#links"); links.replaceChildren();
+  S.pats.forEach(p => {
+    const a = activity(p, m), gr = $(`.person[data-name="${p.name}"]`);
+    gr.style.opacity = a ? 1 : 0; gr.style.pointerEvents = a ? "auto" : "none";
+    gr.querySelector(".dot").setAttribute("fill", a ? COLOR[a] : "var(--idle)");
+    gr.querySelector(".act").textContent = a ? LABEL[a] : "";
+    gr.querySelector(".ring").setAttribute("opacity", state.sel === p.name ? 1 : 0);
+  });
+  (S.byMin[m] || []).forEach(e => {
+    if (e.kind === "talk" && S.byName[e.to] && S.byName[e.who]) {
+      const [x1, y1] = S.byName[e.who].seat, [x2, y2] = S.byName[e.to].seat;
+      links.append(mk("line", { class: "link", x1, y1, x2, y2, stroke: "var(--talk)", "stroke-width": 3, opacity: 0.55 }, null, 1));
+    } else if (e.kind === "talk" && e.to === BARISTA && S.byName[e.who]) {
+      const [x, y] = S.byName[e.who].seat;
+      links.append(mk("line", { class: "link", x1: 380, y1: 44, x2: x, y2: y, stroke: "var(--staff)", "stroke-width": 2, "stroke-dasharray": "5 5", opacity: 0.6 }, null, 1));
+    } else if (e.kind === "barista_greet" || e.kind === "barista_intro") {
+      e.to.split(" & ").forEach(n => {
+        if (!S.byName[n]) return;
+        const [x, y] = S.byName[n].seat;
+        links.append(mk("line", { class: "link", x1: 380, y1: 44, x2: x, y2: y, stroke: "var(--staff)", "stroke-width": 3, "stroke-dasharray": "2 7", opacity: 0.9 }, null, 1));
+      });
+    }
+  });
+}
+
+function updateCaption() {
+  const c = $("#caption"); c.replaceChildren();
+  const m = state.tick * 10;
+  const say = (S.byMin[m] || []).filter(e => ["talk", "barista_greet", "barista_intro"].includes(e.kind));
+  if (!say.length) { c.append(mk("p", { style: "color:var(--ink2)" }, "No one is speaking in this 10-minute block.")); return; }
+  say.slice(0, 4).forEach(e => {
+    const p = mk("p");
+    p.append(mk("b", null, e.who + " → " + e.to + ": "), document.createTextNode("“" + e.text + "”"));
+    c.append(p);
+  });
+  if (say.length > 4) c.append(mk("p", { style: "color:var(--ink2)" }, "+" + (say.length - 4) + " more in the feed"));
+}
+
+/* ---------------- feed ---------------- */
+function updateFeed() {
+  const f = $("#feed"), thoughts = $("#thoughts").checked, m = state.tick * 10;
+  f.replaceChildren();
+  S.s.events.filter(e => e.minute <= m).forEach(e => {
+    if (!thoughts && (e.kind === "phone" || e.kind === "solo")) return;
+    const d = mk("div", { class: "ev" + (["arrive", "leave"].includes(e.kind) ? " sys" : "") });
+    d.append(mk("span", { class: "t" }, clock(e.minute)));
+    if (e.kind === "arrive") d.append(document.createTextNode(e.who + " arrives"));
+    else if (e.kind === "leave") d.append(document.createTextNode(e.who + " leaves after " + e.minutes + " min (" + e.reason + ")"));
+    else if (e.kind === "phone" || e.kind === "solo") { d.append(mk("span", { class: "nm" }, e.who), document.createTextNode(e.kind === "phone" ? " checks their phone" : " keeps to themselves")); }
+    else { d.append(mk("span", { class: "nm" }, e.who), document.createTextNode(" → " + e.to + ": “" + e.text + "”")); }
+    if (thoughts && e.thought) d.append(mk("span", { class: "th" }, e.thought));
+    f.append(d);
+  });
+  f.scrollTop = f.scrollHeight;
+}
+
+/* ---------------- patron card ---------------- */
+function updateCard() {
+  const c = $("#card"); c.replaceChildren();
+  const p = state.sel && S.byName[state.sel];
+  if (!p) { c.append(mk("div", { class: "empty" }, "Select a patron on the floor plan to see their attributes, thoughts and exit survey.")); return; }
+  const m = state.tick * 10, a = activity(p, m);
+  c.append(mk("h2", null, p.name + ", " + p.age));
+  c.append(mk("div", { class: "sub" }, p.occupation + " · here to " + GOAL[p.goal]));
+  const kv = mk("div", { class: "kv" });
+  [["Social media", fmt(p.social_media_hours, 1) + " h/day"], ["Close friends", p.num_friends], ["Extraversion", fmt(p.extraversion, 2)], ["Loneliness", fmt(p.loneliness, 2)],
+   ["Stayed", p.dwell_min + " min"], ["Talk acts", p.talk_acts], ["Phone share", Math.round(p.phone_share * 100) + "%"], ["Partners", p.partners]]
+    .forEach(([k, v]) => { const d = mk("div"); d.append(mk("span", null, k), mk("b", null, String(v))); kv.append(d); });
+  c.append(kv);
+  c.append(mk("div", { class: "sub" }, "Interests: " + String(p.interests).split(";").join(", ")));
+  const th = S.s.events.filter(e => e.who === p.name && e.thought && e.minute <= m).pop();
+  if (th) c.append(mk("p", { class: "quote" }, "Right now: " + th.thought));
+  if (p.arrive_min + p.dwell_min <= m && p.belonging != null)
+    c.append(mk("p", { class: "quote" }, "Exit survey: belonging " + p.belonging + "/7, would return " + p.return_likelihood + "/7. " + (p.survey_reason || "")));
+}
+
+/* ---------------- roster ---------------- */
+function drawRoster() {
+  const t = $("#rtable"); t.replaceChildren();
+  const cols = [["name", "Name"], ["social_media_hours", "Social h"], ["num_friends", "Friends"], ["extraversion", "Extra."], ["loneliness", "Lonely"],
+    ["dwell_min", "Stayed (min)"], ["talk_acts", "Talks"], ["phone_share", "Phone %"], ["partners", "Partners"], ["belonging", "Belong"], ["return_likelihood", "Return"]];
+  const th = mk("thead"), tr = mk("tr"); cols.forEach(([, l]) => tr.append(mk("th", null, l))); th.append(tr); t.append(th);
+  const tb = mk("tbody");
+  S.pats.slice().sort((a, b) => b.dwell_min - a.dwell_min).forEach(p => {
+    const r = mk("tr", { tabindex: 0 });
+    cols.forEach(([k]) => {
+      let v = p[k];
+      if (k === "phone_share") v = Math.round(v * 100); else if (typeof v === "number" && !Number.isInteger(v)) v = v.toFixed(2);
+      r.append(mk("td", null, v == null ? "–" : String(v)));
+    });
+    const go = () => { state.sel = p.name; setTab("replay"); };
+    r.addEventListener("click", go); r.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+    tb.append(r);
+  });
+  t.append(tb);
+}
+
+/* ---------------- results ---------------- */
+function drawResults() {
+  const mb = $("#metrics"); mb.replaceChildren();
+  Object.entries(METRIC).forEach(([k, [l]]) => {
+    const b = mk("button", { "aria-pressed": String(state.metric === k) }, l);
+    b.addEventListener("click", () => { state.metric = k; drawResults(); }); mb.append(b);
+  });
+  const L = D.summary.llm, R = D.summary.rule, svg = $("#rchart"); svg.replaceChildren();
+  if (!L || !L.metrics[state.metric]) { $("#rnote").textContent = "No experiment results were bundled yet."; return; }
+  const conds = L.conditions, rowH = 52, left = 190, W = 720, H = 24 + conds.length * rowH + 28;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const vals = [...L.metrics[state.metric], ...(R && R.metrics[state.metric] ? R.metrics[state.metric] : [])].filter(v => v != null);
+  const max = Math.max(...vals) * 1.12 || 1, sx = v => left + (v / max) * (W - left - 56), dec = METRIC[state.metric][1];
+  const ticks = 4;
+  for (let i = 0; i <= ticks; i++) {
+    const v = max * i / ticks / 1.0, x = sx(v);
+    svg.append(mk("line", { x1: x, x2: x, y1: 10, y2: H - 28, stroke: "var(--line)" }, null, 1));
+    svg.append(mk("text", { x, y: H - 10, "text-anchor": "middle", class: "dim", "font-size": 11 }, fmt(v, dec === 0 ? 0 : Math.min(dec, 2)), 1));
+  }
+  conds.forEach((c, i) => {
+    const y = 18 + i * rowH;
+    svg.append(mk("text", { x: left - 10, y: y + 24, "text-anchor": "end" }, COND[c] || c, 1));
+    const row = [["LLM agents", L.metrics[state.metric][i], "var(--talk)"]];
+    if (R && R.conditions.includes(c) && R.metrics[state.metric]) row.push(["Rule baseline", R.metrics[state.metric][R.conditions.indexOf(c)], "var(--phone)"]);
+    row.forEach(([, v, col], k) => {
+      if (v == null) return;
+      svg.append(mk("rect", { x: left, y: y + k * 20, width: Math.max(2, sx(v) - left), height: 16, rx: 3, fill: col }, null, 1));
+      svg.append(mk("text", { x: sx(v) + 6, y: y + k * 20 + 12.5, "font-size": 12 }, fmt(v, dec), 1));
+    });
+  });
+  const lg = mk("g"); lg.append(mk("rect", { x: left, y: H - 2 - 0, width: 0, height: 0 }, null, 1)); svg.append(lg);
+  const n = {}; D.sessions.filter(s => !s.id.startsWith("demo")).forEach(s => n[s.condition] = (n[s.condition] || 0) + 1);
+  const sessions = Object.values(n).reduce((a, b) => a + b, 0);
+  $("#rnote").textContent = "Blue: LLM agents (" + sessions + " recorded sessions). Orange: the rule-based baseline (a hand-tuned probability model, averaged over many simulated sessions). Means across all patrons in each condition.";
+}
+
+/* ---------------- control wiring ---------------- */
+function setTab(t) {
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
+  ["replay", "roster", "results"].forEach(id => $("#" + id).hidden = id !== t);
+  if (t !== "replay") pause();
+  render();
+}
+function render() {
+  if (!S) return;
+  $("#clock").textContent = clock(state.tick * 10);
+  $("#scrub").value = state.tick;
+  $("#play").textContent = state.playing ? "Pause" : (state.tick >= MAXTICK ? "Replay" : "Play");
+  if (!$("#replay").hidden) { updateFloor(); updateCaption(); updateFeed(); updateCard(); }
+}
+function pause() { state.playing = false; clearInterval(state.timer); render(); }
+function play() {
+  if (state.tick >= MAXTICK) state.tick = 0;
+  state.playing = true; clearInterval(state.timer);
+  state.timer = setInterval(() => { if (state.tick >= MAXTICK) return pause(); state.tick++; render(); }, 1500 / state.speed);
+  render();
+}
+function step(d) { pause(); state.tick = Math.max(0, Math.min(MAXTICK, state.tick + d)); render(); }
+function pick(i) { pause(); load(i); drawFloor(); drawRoster(); render(); }
+
+function init() {
+  if (!D || !D.sessions.length) { $("#nodata").hidden = false; $("#replay").hidden = true; return; }
+  const sel = $("#session");
+  D.sessions.forEach((s, i) => sel.append(mk("option", { value: i }, s.label)));
+  sel.addEventListener("change", () => pick(+sel.value));
+  $("#play").addEventListener("click", () => state.playing ? pause() : play());
+  $("#prev").addEventListener("click", () => step(-1));
+  $("#next").addEventListener("click", () => step(1));
+  $("#scrub").addEventListener("input", e => { pause(); state.tick = +e.target.value; render(); });
+  $("#speed").addEventListener("change", e => { state.speed = +e.target.value; if (state.playing) play(); });
+  $("#thoughts").addEventListener("change", render);
+  document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  document.addEventListener("keydown", e => {
+    if (["SELECT", "INPUT", "BUTTON"].includes(e.target.tagName) && e.key === " ") return;
+    if (e.key === " ") { e.preventDefault(); state.playing ? pause() : play(); }
+    if (e.key === "ArrowRight" && e.target.tagName !== "INPUT") step(1);
+    if (e.key === "ArrowLeft" && e.target.tagName !== "INPUT") step(-1);
+  });
+  drawResults();
+  pick(0);
+}
+init();
+</script>
+</body>
+</html>
